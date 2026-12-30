@@ -9,13 +9,14 @@ import { saveRecipe } from "../../store/recipes.js";
 import { readJson } from "../../util/fs.js";
 import { CATALOGUE, type AnswerSource } from "../../onboarding/catalogue.js";
 import {
-  answersFromTemplate, loadOnboarding, requireComplete, saveOnboarding, setAnswer, smokeAnswers, startOnboarding, statusReport, toActors, toConfig,
+  answeredEnvironment, answersFromTemplate, loadOnboarding, requireComplete, saveOnboarding, setAnswer, smokeAnswers, startOnboarding, statusReport, toActors, toConfig,
   type OnboardingState,
 } from "../../onboarding/state.js";
 import { buildSmokeRecipe, SMOKE_RECIPE_NAME } from "../../onboarding/smokeRecipe.js";
 import { collectEndpointStats } from "../../onboarding/endpointStats.js";
 import { exportTemplate } from "../../onboarding/exportTemplate.js";
-import { finishScaffold, readActorsFile, scaffoldDataDir, writeActorsFile, writeConfigFile } from "../../onboarding/scaffold.js";
+import { placeholderActors, readActorsFile } from "../../store/actors.js";
+import { finishScaffold, scaffoldDataDir, writeActorsFile, writeConfigFile } from "../../onboarding/scaffold.js";
 
 const SOURCES: AnswerSource[] = ["code", "user", "verified", "default", "template"];
 
@@ -135,6 +136,7 @@ function answer(ctx: CommandContext): unknown {
     missingRequired: report.missingRequired.map((m) => m.key),
     unconfirmed: report.unconfirmed.map((u) => u.key),
     resolvedPreview: applied.includes("apiBases") && api ? { apiBases: api.resolved, traces: api.traces } : undefined,
+    currentEnvironment: applied.includes("environment") ? answeredEnvironment(state) ?? null : undefined,
     warnings: report.warnings,
   };
 }
@@ -217,7 +219,10 @@ function finalize(ctx: CommandContext, opts: FinalizeOpts = {}): unknown {
   }
 
   const report = statusReport(state);
-  const placeholders = Object.entries(actors.actors).filter(([, a]) => a.password === "CHANGE_ME").map(([role]) => role);
+  const placeholders = [
+    ...placeholderActors(actors.actors),
+    ...Object.entries(actors.environments ?? {}).flatMap(([env, set]) => placeholderActors(set).map((role) => `${role} (${env})`)),
+  ];
   return {
     finalized: true,
     dataDir,

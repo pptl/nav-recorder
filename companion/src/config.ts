@@ -4,6 +4,7 @@ import { CliError } from "./errors.js";
 import { p, projectDirOf } from "./paths.js";
 import { readJson } from "./util/fs.js";
 import { resolveApiBases } from "./derive.js";
+import { validateEnvironment } from "./store/actors.js";
 
 /** config.json as written: apiBases may contain derivation objects. */
 export type RawConfig = Omit<Partial<NavConfig>, "apiBases"> & { apiBases?: ApiBaseSpec[] };
@@ -50,6 +51,7 @@ export function withDefaults(partial: Partial<NavConfig>): NavConfig {
     readOnlyPatterns: partial.readOnlyPatterns ?? d.readOnlyPatterns,
     auth: { ...d.auth, ...(partial.auth ?? {}) },
     login: partial.login ?? d.login,
+    ...(partial.environment !== undefined ? { environment: partial.environment } : {}),
     storageReset: { ...d.storageReset, ...(partial.storageReset ?? {}) },
     schemaSources: partial.schemaSources ?? d.schemaSources,
     dataSourceRules: partial.dataSourceRules ?? d.dataSourceRules,
@@ -151,6 +153,7 @@ export function validateConfig(cfg: NavConfig): string[] {
   }
   if (!["deeplink", "menu", "unknown"].includes(cfg.navigation?.entry)) errors.push(`navigation.entry must be deeplink | menu | unknown (got ${String(cfg.navigation?.entry)})`);
   if (cfg.navigation?.evidence !== undefined && typeof cfg.navigation.evidence !== "string") errors.push("navigation.evidence must be a string");
+  errors.push(...validateEnvironment(cfg.environment));
   errors.push(...validateLaunch(cfg.launch));
   if (!(cfg.recording?.maxBodyKB > 0)) errors.push("recording.maxBodyKB must be > 0");
   if (!(cfg.recording?.bufferHours > 0)) errors.push("recording.bufferHours must be > 0");

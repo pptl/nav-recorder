@@ -6,7 +6,7 @@ import { DATA_DIR_NAME, PLAYWRIGHT_MCP_DIR_NAME, repoRoot } from "../paths.js";
 import { registerOrigins } from "../hosts.js";
 import { configForDisk } from "../config.js";
 import { writeReadme } from "../store/readme.js";
-import { ensureDir, readJson, readText, writeJsonAtomic, writeText } from "../util/fs.js";
+import { ensureDir, readText, writeJsonAtomic, writeText } from "../util/fs.js";
 
 /** Create the .nav-recorder/ directory skeleton (idempotent). */
 export function scaffoldDataDir(dataDir: string): string[] {
@@ -80,13 +80,6 @@ export function writeConfigFile(dataDir: string, cfg: NavConfig): string {
   const file = join(dataDir, "config.json");
   writeJsonAtomic(file, { $schema: pathToFileURL(join(repoRoot(), "schemas", "config.schema.json")).href, ...configForDisk(cfg) });
   return file;
-}
-
-export function readActorsFile(dataDir: string): ActorsFile | undefined {
-  const file = join(dataDir, "actors.json");
-  if (!existsSync(file)) return undefined;
-  const a = readJson<ActorsFile>(file, { actors: {} });
-  return { actors: a.actors ?? {} };
 }
 
 export function writeActorsFile(dataDir: string, actors: ActorsFile): string {

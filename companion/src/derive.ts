@@ -30,6 +30,15 @@ function walk(obj: unknown, path: string): unknown {
   return path.split(".").reduce<unknown>((acc, s) => (acc && typeof acc === "object" ? (acc as Record<string, unknown>)[s] : undefined), obj);
 }
 
+/** Read one non-empty string out of a JSON file by dotted path. */
+export function resolveJsonString(jsonFile: string, path: string): { value: string; error?: undefined } | { value?: undefined; error: string } {
+  if (!existsSync(jsonFile)) return { error: `file not found: ${jsonFile}` };
+  let raw: unknown;
+  try { raw = readJson<unknown>(jsonFile); } catch (e) { return { error: (e as Error).message }; }
+  const v = walk(raw, path);
+  return typeof v === "string" && v ? { value: v } : { error: `${jsonFile} has no string at ${path}` };
+}
+
 export interface ResolvedApiBase {
   value?: string;
   error?: string;

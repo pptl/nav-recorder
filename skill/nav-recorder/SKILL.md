@@ -43,9 +43,10 @@ description: 開發網頁專案時，凡是收到「開始改動 XX 功能」「
    nav-recorder init answer <field> --value '<json 或字串>' --source code --evidence "<檔案:行 或 依據>"
    ```
    值是 JSON 時用單引號包住整段（PowerShell 下建議寫進檔案再 `--value-file <path>`）。多個欄位可寫成一個 JSON（`{"<field>": {"value": …, "source": "…", "evidence": "…"}}`）用 `init answer --from-file <path>` 一次填。
-   五個最容易答錯的欄位，各有一道檢查，**不要略過**：
+   六個最容易答錯的欄位，各有一道檢查，**不要略過**：
    - `launch`：**不要從腳本清單挑名字看起來最像的那一個。** 啟動指令猜錯通常不會失敗，而是把站台用錯的環境帶起來，看起來一切正常。做法：把專案所有「會起開發站」的候選指令列出來（`package.json` scripts、Makefile、docker-compose、啟動設定檔），**逐字比對它們之間的差異**，特別是環境變數前綴（`cross-env` / `set` / `export` / `.env`）。常見情形是一組腳本只有其中一個帶齊環境變數，其他的看起來只差一個協定或埠號，實際上少帶了模式變數。選定的填 `command`，必須帶的環境變數填 `requiredEnv`（即使 `command` 自己會帶也要列，才能啟動後檢查），每個「看起來也能啟動但少帶東西」的候選填進 `avoid` 並寫明 `reason`。答成 `code` 或 `avoid` 留空都會出 warning——比對完要麼真的跑一次（`--source verified`），要麼直接問使用者平常打哪一個（`--source user`）。
    - `navigation`：**唯一一個不准從程式碼推的欄位**。它問的是「直接用網址進得去嗎」，那是行為，不是架構——是不是單頁應用不決定答案。做法：登入後在同一個乾淨 session 直接 `browser_navigate` 到一條**不是登入落地頁**的功能頁路徑（從使用者提到的畫面挑一條），`browser_snapshot` 看主內容區有沒有真的渲染、側欄有沒有停在對的分類。正常 → `{"entry":"deeplink"}`；空白或選單停在別的分類 → `{"entry":"menu"}`。一律 `--source verified`（真的沒帳號才 `--source user` 問使用者）。答成 `code` 或留在 `unknown` 都會出 warning，`doctor` 也會紅。
+   - `environment`：開發站能切換到不同的測試環境時，**各環境的測試帳號通常不一樣**。找出「現在連哪個環境」寫在哪個 JSON 的哪個值（多半就是 dev proxy 或 `apiBases` 主機的來源），填 `{"derive":"json","file":"…","path":"…"}`；回答後看輸出的 `currentEnvironment` 對不對。只有一個環境或帳號共用才填 `{"derive":"none"}`，而且要問過使用者，不要自己假設。接著 `actors` 的每一筆都要帶 `environment`，同一個角色在各環境用同一個角色名。
    - `apiBases`：回答後看輸出的 `resolvedPreview`。它必須是「主機 + 路徑前綴」（例如 `https://host/app-name/`）；若只是 `https://host/`，代表 `append` 漏了前綴，去組 URL 的函式或設定檔把前綴找出來重答。`warnings` 會標出 bare origin。
    - `readOnlyPatterns`：先跑 `nav-recorder init suggest-readonly --files "<service/adapter 層 glob>" --pretty` 拿到結尾動詞直方圖。**每個 count ≥ 2 的動詞都要歸類**（讀取 → 放進 pattern；寫入 → 不放；`unclassified` → 開一個範例端點的呼叫處判斷），回答後 `warnings` 若列出未涵蓋的動詞就是還沒做完。回報使用者時附上你的分類表。
    - `dataSourceRules`：這是必填。套件預填為空時更要自己寫，至少一條「掛載時抓資料的慣例」（`verdict: api`）與一條「依賴上一頁狀態」（`verdict: ui`）；真的沒有就回答 `[]` 並在 `--evidence` 說明理由。
@@ -144,7 +145,7 @@ description: 開發網頁專案時，凡是收到「開始改動 XX 功能」「
 | `typeGuess` | 同一支 API 錄到不同值 → 把該參數改成 `suggestion` 給的 faker 規格。 |
 | `duplicate` | 同一支 API 出現多次。每次結果都被後面用到就全留；只有部分被用到就把多餘步驟標 `"disabled": true`；若每一次的結果都沒被後面用到（純 auth/check、心跳、輪詢），全部標 `disabled` 或直接刪掉，不要 keep-last 留一個沒意義的步驟。 |
 | `actor` | 多角色流程逐步填正確的 `actor`（要存在於 `actors.json`）。 |
-| `newActor` | 錄製裡出現 `actors.json` 沒有的登入帳號（`options` 列出帳號）。**立刻問使用者**這些帳號各是什麼角色，請他把角色與密碼加進 `actors.json`，再把對應步驟的 `actor` 改成該角色。這是使用者要求的長期規則：開發中一旦出現新角色就要提醒他。 |
+| `newActor` | 錄製裡出現 `actors.json` 沒有的登入帳號（`options` 列出帳號）。**立刻問使用者**這些帳號各是什麼角色，請他把角色與密碼加進 message 指出的位置（多環境專案是 `actors.json` 的 `environments."<環境>"`），再把對應步驟的 `actor` 改成該角色。這是使用者要求的長期規則：開發中一旦出現新角色就要提醒他。 |
 | `external` | 打到 `apiBases` 以外的 URL：確認是否該留；該留就把 base 加進 config（告知使用者）。 |
 | `missingSchema` | 查無 schema 依據，交給 probe。 |
 
@@ -296,11 +297,12 @@ nav-recorder capture-recent --discard
 - **確認了畫面名稱 ↔ 路徑 ↔ 選單位置就要落盤**：不論是使用者告訴你的、你從選單點進去看到的、還是最後不得已翻程式碼翻出來的，當下就執行 `nav-recorder routes set <route> --name "<畫面名稱>" --chain "<上方分頁> > <側欄群組>" --evidence "<依據>"`。這張表就是這樣一次一條長出來的——`capture-recent` 只能機械地記下「哪些 route 被走過」，**替畫面命名、判斷它掛在哪裡是你的工作**。跳過這一步，下一個 agent 就得從頭再推一次。
 - **觀察到的導航限制當下就要落盤**：任何時候發現「網址直接進去不行／必須走選單」，立刻執行 `nav-recorder data-source set <route> --verdict ui --evidence "<你觀察到什麼>"`（`--file` 選填，純瀏覽器觀察不需要元件檔）。反過來，驗證過某條 route 硬導覽沒問題也要寫 `--verdict api`——**全站預設是 `menu` 時這件事一樣要做**，每多一條 `api` 就是之後每次交棒都能省下的一整串選單操作。**不可以只寫在給使用者的回報裡**——回報是一次性的，只有這張表下一個 agent 讀得到。同一個坑被踩第二次，就是這條沒做到。
 - **全站通則歸 `config.navigation`，個別畫面歸 `data-source-map`**：如果你發現的是「整個站都這樣」（例如外殼渲染依賴選單狀態，所有畫面冷啟動都進不去），那要提醒使用者改 `config.navigation.entry`，不是一條一條 route 去寫。表是用來記例外與已驗證結果的。
-- 錄到的登入請求只用來確認登入 API 長相，**憑證一律來自 `actors.json`**（`nav-recorder get-actor <name>`）。錄到的帳密、OTP 不可拿來重播。
+- 錄到的登入請求只用來確認登入 API 長相，**憑證一律來自 `actors.json`**（`nav-recorder get-actor <name>`，自動取目前環境的帳號）。錄到的帳密、OTP 不可拿來重播。
 - 一個 Playwright MCP 瀏覽器只有一個 profile：同 origin 的 tab 共用 localStorage，換身份要靠 `switchTab.reseedLocalStorage`；cookie 型 auth 無法同時持有兩個身份，Companion 會要求重新登入。
 - `source: "runtime-probe"` 的唯一性判斷可能只驗到某個條件下的限制（例如「同一人同一天不能兩張」），遇到相關錯誤先回頭看 `param-constraints.md` 的 `observedError`。
 - 不要為了讓 recipe 通過而修改 `config.json` 的 `readOnlyPatterns` 或 `apiBases`；需要改就告訴使用者原因。
 - `.nav-recorder/` 整個不進 git，也不要把它的路徑或內容寫進專案的 CLAUDE.md。
 - **角色只增不猜**：onboarding 時使用者可能只給一個角色；之後任何時候發現流程需要別的身份（錄製裡有陌生登入帳號、使用者描述提到「主管簽核」、recipe 步驟需要另一個 actor），都要主動提醒使用者新增角色，不可拿既有帳號硬跑。
+- **帳號跟著測試環境走**：`config.environment` 有設定時，Companion 每次執行都重新讀目前環境，只用 `actors.json` 裡 `environments."<目前環境>"` 的帳號（`execute-start` 輸出的 `environment` 就是這一趟用的）。回 `E_NO_ACTOR` 且訊息指名某個環境，代表使用者切到了還沒填帳號的測試站：**問使用者該環境這個角色的帳號**，請他填進檔案，不可以拿別的環境的帳號代替，也不要為了跑過去而改專案的環境設定。使用者切換環境後 dev server 通常要重啟才會連到新環境；登入失敗時先確認這一點。recipe 可以跨環境共用，但 `existingDataRefs` 列出的既有資料只保證存在於當初錄製的環境。
 - `apiBases` 若是 `{derive: "json", …}` 推導物件，代表主機值寫在專案的某個設定檔且會更換；Companion 每次載入都會重新查，不要把它改成寫死的字串。
 - 專案還沒有 `.nav-recorder/` 時走步驟 0 由你 onboarding；不要跳過問卷直接手寫 `config.json`，否則沒有出處紀錄、也不會產生煙霧 recipe 與範本。

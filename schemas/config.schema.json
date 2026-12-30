@@ -56,6 +56,22 @@
         }
       ]
     },
+    "environment": {
+      "description": "Where the project records which backend it is on; selects the section of actors.json. Read on every run.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["derive", "file", "path"],
+          "additionalProperties": false,
+          "properties": {
+            "derive": { "const": "json" },
+            "file": { "type": "string", "minLength": 1, "description": "JSON file, relative to the project root." },
+            "path": { "type": "string", "minLength": 1, "description": "Dotted path to the string naming the environment." }
+          }
+        },
+        { "type": "object", "required": ["derive"], "additionalProperties": false, "properties": { "derive": { "const": "none" } } }
+      ]
+    },
     "storageReset": {
       "type": "object",
       "properties": {

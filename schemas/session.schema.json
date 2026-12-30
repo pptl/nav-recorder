@@ -8,6 +8,7 @@
     "sessionId": { "type": "string" },
     "recipeName": { "type": "string" },
     "recipe": { "$ref": "recipe.schema.json" },
+    "environment": { "type": "string", "description": "Environment the run started on; decides which accounts of actors.json it logs in with." },
     "mode": { "enum": ["normal", "probe"] },
     "status": { "enum": ["running", "done", "halted"] },
     "createdAt": { "type": "string" },

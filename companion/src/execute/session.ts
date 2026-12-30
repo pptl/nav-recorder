@@ -1,11 +1,10 @@
-import { existsSync } from "node:fs";
 import type { Recipe, ApiStep, RecipeShape, RecipeStep, UiAction } from "../recipe.js";
-import type { ActorsFile, NavConfig, LoginApi, LoginUi } from "../types.js";
+import type { NavConfig, LoginApi, LoginUi } from "../types.js";
 import { isApiStep, recipeShape } from "../recipe.js";
 import { effectiveEntry, loadDataSourceMap, type EffectiveEntry } from "../store/dataSourceMap.js";
 import { CliError } from "../errors.js";
-import { p } from "../paths.js";
-import { readJson } from "../util/fs.js";
+import { projectDirOf } from "../paths.js";
+import { actorSetFor, actorSetLocation, actorsPath, currentEnvironment, placeholderActors, readActorsFile, requireActors, type ActorSet } from "../store/actors.js";
 import { loadRecipe } from "../store/recipes.js";
 import {
   cleanupSessions, deleteSession, loadSession, newSessionId, saveSession,
@@ -110,11 +109,10 @@ export type ReportResult =
 
 // ---------- helpers ----------
 
-function loadActors(dataDir: string): ActorsFile {
-  const file = p(dataDir, "actors.json");
-  if (!existsSync(file)) throw new CliError("E_NO_ACTORS", `${file} missing. Create it with the test-account credentials.`);
-  const a = readJson<ActorsFile>(file);
-  return { actors: a.actors ?? {} };
+function loadActors(dataDir: string, environment: string | undefined): ActorSet {
+  const file = readActorsFile(dataDir);
+  if (!file) throw new CliError("E_NO_ACTORS", `${actorsPath(dataDir)} missing. Create it with the test-account credentials.`);
+  return actorSetFor(file, environment);
 }
 
 function enabledSteps(recipe: Recipe): { index: number; step: RecipeStep }[] {
@@ -126,7 +124,7 @@ function nextEnabledIndex(recipe: Recipe, from: number): number {
   return -1;
 }
 
-function contextNameFor(actors: ActorsFile, actor: string): string {
+function contextNameFor(actors: ActorSet, actor: string): string {
   return actors.actors[actor]?.contextName ?? actor;
 }
 
@@ -134,9 +132,9 @@ function stepCallKey(step: ApiStep): string {
   return `${step.call.method.toUpperCase()} ${step.call.url}`;
 }
 
-function buildLogin(cfg: NavConfig, actors: ActorsFile, actor: string): LoginUiAction | LoginApiAction {
+function buildLogin(cfg: NavConfig, actors: ActorSet, actor: string): LoginUiAction | LoginApiAction {
+  requireActors(actors, [actor]);
   const a = actors.actors[actor];
-  if (!a) throw new CliError("E_NO_ACTOR", `Actor "${actor}" not found in actors.json`);
   if (cfg.login.kind === "ui") {
     return {
       type: "login-ui",
@@ -192,19 +190,20 @@ function substituteCaptured(text: string, captured: Record<string, unknown>): st
 // ---------- commands ----------
 
 export function executeStart(dataDir: string, cfg: NavConfig, recipeName: string, probe: boolean): {
-  sessionId: string; recipeName: string; mode: "normal" | "probe"; totalSteps: number; actors: string[]; contexts: string[]; cleanedSessions: number;
+  sessionId: string; recipeName: string; environment?: string; mode: "normal" | "probe"; totalSteps: number; actors: string[]; contexts: string[]; cleanedSessions: number;
   draft: boolean; pendingDecisions: number; shape: RecipeShape; finalNavigationEntry: EffectiveEntry; warnings: string[];
 } {
   const recipe = loadRecipe(dataDir, recipeName);
-  const actors = loadActors(dataDir);
+  const environment = currentEnvironment(cfg.environment, projectDirOf(dataDir));
+  const actors = loadActors(dataDir, environment);
   const used = [...new Set(recipe.steps.filter((s) => !s.disabled).map((s) => s.actor))];
-  const missing = used.filter((a) => !actors.actors[a]);
-  if (missing.length) throw new CliError("E_NO_ACTOR", `Recipe uses actors missing from actors.json: ${missing.join(", ")}`);
+  requireActors(actors, used);
   const cleaned = cleanupSessions(dataDir).length;
   const s: SessionFile = {
     sessionId: newSessionId(),
     recipeName,
     recipe,
+    environment,
     mode: probe ? "probe" : "normal",
     status: "running",
     createdAt: new Date().toISOString(),
@@ -222,6 +221,8 @@ export function executeStart(dataDir: string, cfg: NavConfig, recipeName: string
   const finalNavigationEntry = effectiveEntry(cfg, loadDataSourceMap(dataDir), recipe.finalNavigation);
   const warnings: string[] = [];
   if (recipe.draft) warnings.push(`Recipe "${recipeName}" is still a draft with ${recipe.pendingDecisions?.length ?? 0} pending decision(s). Running it is fine for self-verification; resolve them and set "draft": false before relying on it.`);
+  const unfilled = placeholderActors(actors.actors).filter((a) => used.includes(a));
+  if (unfilled.length) warnings.push(`${unfilled.join(", ")} still has a placeholder username/password in ${actorSetLocation(actors)}: the login will fail. Ask the user to fill it in the file (never in chat).`);
   if (probe && shape !== "data") warnings.push(`--probe was requested but this recipe's shape is "${shape}": it has no API steps, so there are no parameters to probe. Run it without --probe.`);
   if (shape === "navigation-existing-data" && recipe.existingDataRefs?.length) {
     warnings.push(`This recipe assumes ${recipe.existingDataRefs.map((r) => `"${r.value}"`).join(", ")} already exists in the test database — no step creates it. If the run reaches the target but the screen is empty, that assumption is what broke, not the navigation.`);
@@ -229,6 +230,7 @@ export function executeStart(dataDir: string, cfg: NavConfig, recipeName: string
   return {
     sessionId: s.sessionId,
     recipeName,
+    environment,
     mode: s.mode,
     totalSteps: enabledSteps(recipe).length,
     actors: used,
@@ -245,7 +247,7 @@ export function executeStart(dataDir: string, cfg: NavConfig, recipeName: string
 export function executeNext(dataDir: string, cfg: NavConfig, sessionId: string): NextInstruction | DonePayload {
   const s = loadSession(dataDir, sessionId);
   if (s.status !== "running") throw new CliError("E_SESSION_CLOSED", `Session ${sessionId} is ${s.status}${s.haltReason ? `: ${s.haltReason}` : ""}`);
-  const actors = loadActors(dataDir);
+  const actors = loadActors(dataDir, s.environment);
   const total = enabledSteps(s.recipe).length;
   const warnings: string[] = [];
 

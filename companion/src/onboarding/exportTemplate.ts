@@ -5,7 +5,7 @@ import { CliError } from "../errors.js";
 import { examplesDir, repoRoot } from "../paths.js";
 import { preconditionsDir } from "../store/recipes.js";
 import { ensureDir, readJson, writeJsonAtomic } from "../util/fs.js";
-import { PASSWORD_PLACEHOLDER } from "./state.js";
+import { mapActors, PASSWORD_PLACEHOLDER } from "../store/actors.js";
 import { configForDisk } from "../config.js";
 
 export interface ExportResult {
@@ -34,8 +34,7 @@ export function exportTemplate(dataDir: string, cfg: NavConfig, actors: ActorsFi
   writeJsonAtomic(cfgFile, { $schema: schemaRel, ...forDisk });
   files.push(cfgFile);
 
-  const scrubbed: ActorsFile = { actors: {} };
-  for (const [role, a] of Object.entries(actors.actors)) scrubbed.actors[role] = { ...a, password: PASSWORD_PLACEHOLDER };
+  const scrubbed = mapActors(actors, (a) => ({ ...a, password: PASSWORD_PLACEHOLDER }));
   const actorsFile = join(dir, "actors.example.json");
   writeJsonAtomic(actorsFile, { $schema: relative(dir, join(repoRoot(), "schemas", "actors.schema.json")).replace(/\\/g, "/"), ...scrubbed });
   files.push(actorsFile);

@@ -1,6 +1,7 @@
 import type { LaunchConfig, NavConfig } from "../types.js";
 import { validateConfig, validateLaunch, withDefaults } from "../config.js";
 import { validateApiBaseSpec } from "../derive.js";
+import { validateEnvironment } from "../store/actors.js";
 
 /**
  * The onboarding questionnaire. This is the single source of truth for:
@@ -39,6 +40,8 @@ function isNonEmptyString(v: unknown): v is string {
 export interface ActorAnswer {
   role: string;
   username: string;
+  /** environment the account belongs to; omitted = the project has a single environment */
+  environment?: string;
   contextName?: string;
   note?: string;
 }
@@ -168,18 +171,32 @@ export const CATALOGUE: FieldDef[] = [
     },
   },
   {
+    key: "environment",
+    required: true,
+    configPath: "environment",
+    hint: "開發站可以切換到不同的後端環境（多台測試站、多個租戶站）嗎？各環境的測試帳號通常不同，所以要知道「現在連的是哪一個」寫在哪裡。找法：看 apiBases 的主機值從哪來、dev proxy 的 target 從哪讀；若是某個 JSON 檔裡的一個字串，填 {derive:'json', file, path}（file 相對於專案根目錄，path 是 dotted path），Companion 每次執行都重新讀，取到的字串就是 actors.json 裡 environments 的 key。只有一個後端、或所有環境共用同一組帳號，填 {derive:'none'}。",
+    verify: "回答後看輸出的 currentEnvironment，必須等於開發站目前實際連的那個環境。",
+    question: "這個專案會切換連到不同的測試環境嗎？切換時改的是哪個檔案的哪個值？各環境的測試帳號一樣嗎？",
+    // A bare string would otherwise reach viaConfig as a config section and be reported confusingly.
+    validate: (v) => (v === undefined || v === null ? ['environment must be an object: {"derive":"json","file":"...","path":"..."} or {"derive":"none"}'] : validateEnvironment(v)),
+  },
+  {
     key: "actors",
     required: true,
-    hint: "測試角色與帳號。不從程式碼推論、不從其他 repo 或 e2e 設定翻找；一律向使用者詢問。值為 [{role, username, contextName?, note?}]，密碼不在這裡填（finalize 會在 actors.json 留 CHANGE_ME 由使用者自行填入）。",
-    question: "測試需要哪些角色（例如 employee / manager）？各角色的測試帳號名稱是什麼？密碼請之後直接填進 .nav-recorder/actors.json。",
+    hint: "測試角色與帳號。不從程式碼推論、不從其他 repo 或 e2e 設定翻找；一律向使用者詢問。值為 [{role, username, environment?, contextName?, note?}]；environment 的答案不是 none 時每一筆都必須帶 environment（該環境的名稱），同一個角色在不同環境各寫一筆、角色名保持一致，recipe 才能跨環境共用。暫時用不到的環境可以先不填，切過去時再補。密碼不在這裡填（finalize 會在 actors.json 留 CHANGE_ME 由使用者自行填入）。",
+    question: "測試需要哪些角色（例如 employee / manager）？各角色的測試帳號名稱是什麼？若有多個測試環境，請分環境列出（至少目前在用的那一個）。密碼請之後直接填進 .nav-recorder/actors.json。",
     validate: (v) => {
       if (!Array.isArray(v) || v.length === 0) return ["actors must be a non-empty array of {role, username}"];
       const errors: string[] = [];
       const roles = new Set<string>();
       for (const [i, a] of (v as Partial<ActorAnswer>[]).entries()) {
         if (!isNonEmptyString(a?.role) || !/^[A-Za-z0-9_-]+$/.test(a.role)) errors.push(`actors[${i}].role must match [A-Za-z0-9_-]+`);
-        else if (roles.has(a.role)) errors.push(`actors[${i}].role duplicated: ${a.role}`);
-        else roles.add(a.role);
+        else {
+          const id = `${a.environment ?? ""}\n${a.role}`;
+          if (roles.has(id)) errors.push(`actors[${i}].role duplicated: ${a.role}${a.environment ? ` in ${a.environment}` : ""}`);
+          else roles.add(id);
+        }
+        if (a?.environment !== undefined && !isNonEmptyString(a.environment)) errors.push(`actors[${i}].environment must be a non-empty string`);
         if (!isNonEmptyString(a?.username)) errors.push(`actors[${i}].username is required`);
       }
       return errors;

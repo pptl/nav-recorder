@@ -2,12 +2,12 @@ import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { CommandDef } from "../run.js";
-import type { ActorsFile } from "../../types.js";
 import { loadConfig } from "../../config.js";
 import { loadControl, loadHosts } from "../../hosts.js";
 import { HOST_NAME, globalDir, hostLogPath, mainScriptPath, resolveDataDir } from "../../paths.js";
 import { rawStats, readEvents } from "../../store/raw.js";
 import { loadClaimState } from "../../store/claimState.js";
+import { actorSetLocation, actorsPath, currentActorSet, placeholderActors } from "../../store/actors.js";
 import { segmentEvents } from "../../distill/segments.js";
 import { readJson } from "../../util/fs.js";
 import { hostManifestPath, hostWrapperPath, registryKey } from "./registerHost.js";
@@ -110,12 +110,20 @@ export const doctorCommand: CommandDef = {
       } catch (e) {
         add("config", false, `${(e as CliError).message} ${JSON.stringify((e as CliError).details ?? "")}`);
       }
-      const actorsFile = join(dataDir, "actors.json");
+      const actorsFile = actorsPath(dataDir);
       if (existsSync(actorsFile)) {
-        const a = readJson<ActorsFile>(actorsFile, { actors: {} });
-        const names = Object.keys(a.actors ?? {});
-        const placeholders = names.filter((n) => /CHANGE_ME/i.test(a.actors[n].username) || /CHANGE_ME/i.test(a.actors[n].password));
-        add("actors", names.length > 0 && placeholders.length === 0, names.length ? (placeholders.length ? `placeholders still present: ${placeholders.join(", ")}` : names.join(", ")) : "no actors defined");
+        // Only the current environment has to be ready: accounts of the others are filled when they are used.
+        try {
+          const set = currentActorSet(dataDir, loadConfig(dataDir));
+          const names = Object.keys(set.actors);
+          const placeholders = placeholderActors(set.actors);
+          const where = set.environment === undefined ? "" : ` (environment ${set.environment})`;
+          add("actors", names.length > 0 && placeholders.length === 0, names.length
+            ? `${placeholders.length ? `placeholders still present: ${placeholders.join(", ")}` : names.join(", ")}${where}`
+            : `no actors defined in ${actorSetLocation(set)}`);
+        } catch (e) {
+          add("actors", false, (e as Error).message);
+        }
       } else {
         add("actors", false, `${actorsFile} missing`);
       }

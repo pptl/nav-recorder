@@ -1,9 +1,9 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import type { ActorsFile, NavConfig, RecorderEvent, RequestEvent } from "../types.js";
+import type { NavConfig, RecorderEvent, RequestEvent } from "../types.js";
 import { isRequestEvent } from "../types.js";
 import { CliError } from "../errors.js";
-import { p, projectDirOf } from "../paths.js";
+import { projectDirOf } from "../paths.js";
 import { claimsDir, readEvents, readMeta, writeEventFile } from "../store/raw.js";
 import { advanceClaim, loadClaimState } from "../store/claimState.js";
 import { recipePath, saveRecipe } from "../store/recipes.js";
@@ -11,7 +11,7 @@ import { recordRoutes } from "../store/routeCatalogue.js";
 import { writeReadme } from "../store/readme.js";
 import { annotateLedger, observationsFrom } from "../routes/recent.js";
 import { routeLedger } from "./routeLedger.js";
-import { readJson } from "../util/fs.js";
+import { actorSetLocation, currentActorSet } from "../store/actors.js";
 import { makeReadOnlyClassifier } from "./layer1ReadOnly.js";
 import { reachability, type ReachabilityResult } from "./layer2aReachability.js";
 import { createProviders } from "./schemaEvidence/index.js";
@@ -240,9 +240,8 @@ export function captureRecent(dataDir: string, cfg: NavConfig, opts: CaptureOpti
     warnings.push(...segmentWarnings(segments, anchorSeq));
   }
 
-  const actorsFile = p(dataDir, "actors.json");
-  const actors = existsSync(actorsFile) ? readJson<ActorsFile>(actorsFile, { actors: {} }) : { actors: {} };
-  const actorNames = Object.keys(actors.actors ?? {});
+  const actors = currentActorSet(dataDir, cfg);
+  const actorNames = Object.keys(actors.actors);
   const defaultActor = opts.actor ?? actorNames[0] ?? "employee";
 
   const projectDir = projectDirOf(dataDir);
@@ -339,14 +338,14 @@ export function captureRecent(dataDir: string, cfg: NavConfig, opts: CaptureOpti
   }
 
   // New-actor detection: a login in the recording with a username actors.json does not know.
-  const knownUsers = new Set(Object.values(actors.actors ?? {}).map((a) => a.username));
+  const knownUsers = new Set(Object.values(actors.actors).map((a) => a.username));
   const seenUsers = [...new Set(loginEvents.map(loginUsername).filter((u): u is string => !!u))];
   const unknownUsers = seenUsers.filter((u) => !knownUsers.has(u));
   if (unknownUsers.length) {
     draft.recipe.pendingDecisions ??= [];
     draft.recipe.pendingDecisions.unshift({
       kind: "newActor",
-      message: `The recording logged in as ${unknownUsers.map((u) => `"${u}"`).join(", ")}, which actors.json does not list. Ask the user which role each account plays, have them add it (with password) to actors.json, then set that role as the actor of the affected steps.`,
+      message: `The recording logged in as ${unknownUsers.map((u) => `"${u}"`).join(", ")}, which ${actorSetLocation(actors)} does not list. Ask the user which role each account plays${actors.environment === undefined ? "" : " (and confirm the recording was made on this environment — the project may have been switched since)"}, have them add it (with password) there, then set that role as the actor of the affected steps.`,
       options: unknownUsers,
     });
   }

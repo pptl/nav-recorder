@@ -215,6 +215,15 @@ export interface DerivedApiBase {
 
 export type ApiBaseSpec = string | DerivedApiBase;
 
+/**
+ * Where the project records which backend it is currently pointed at. Test accounts differ per
+ * backend, so this decides which section of actors.json applies. Looked up at run time.
+ * `none` = there is only one backend (or every backend shares the same accounts).
+ */
+export type EnvironmentConfig =
+  | { derive: "json"; /** relative to the project root */ file: string; /** dotted path to the string naming the environment */ path: string }
+  | { derive: "none" };
+
 export interface NavConfig {
   name: string;
   appOrigins: string[];
@@ -225,6 +234,8 @@ export interface NavConfig {
   readOnlyPatterns: string[];
   auth: AuthConfig;
   login: LoginConfig;
+  /** absent = never established; treated like `none` */
+  environment?: EnvironmentConfig;
   storageReset: StorageResetConfig;
   schemaSources: SchemaSource[];
   dataSourceRules: DataSourceRule[];
@@ -246,7 +257,10 @@ export interface Actor {
 }
 
 export interface ActorsFile {
+  /** used only when the project has a single environment (config.environment absent or "none") */
   actors: Record<string, Actor>;
+  /** environment name (the value config.environment resolves to) → role → account */
+  environments?: Record<string, Record<string, Actor>>;
 }
 
 // ---------- Global files under %USERPROFILE%/.nav-recorder ----------

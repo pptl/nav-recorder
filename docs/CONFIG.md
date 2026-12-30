@@ -17,6 +17,7 @@ Companion 與 extension 本身不含任何專案特定邏輯；每個專案的�
 | `login.call` | `{method,url}` | 登入 API（相對 apiBase）。`ui` 模式下選填，只用來在蒸餾時辨識錄到的登入請求（辨識不到時會退回「是 Layer 2b 來源且自身沒帶 Authorization」的推論）。登入之後那些已帶 Authorization、body 沒有參數、只是回一顆新 token 的呼叫（token refresh）不會進 recipe，改列在 `evidence.dropped.authRefresh`。 |
 | `login.bodyTemplate` | object | api 專用。字串值可用 `{{username}}`、`{{password}}`、`{{md5(password)}}`、`{{sha256(password)}}`、`{{base64(password)}}`、`{{uuid()}}`、`{{now()}}`；由 Companion 展開，Agent dev 不用自己算雜湊。 |
 | `login.storageSeed` | `{localStorage?, sessionStorage?}` | api 專用。key → 登入 response 的 JSON path（`$.data.token`）。 |
+| `environment` | `{derive:"json", file, path}` / `{derive:"none"}` | **目前連的是哪個測試環境寫在哪裡**，決定用 `actors.json` 的哪一組帳號（見下方）。`file` 相對於專案根目錄，`path` 是 dotted path，取到的字串就是環境名稱；每次執行都重新讀，切換測試站不必改這裡。沒填或 `none`：只有一組帳號，用 `actors.json` 的 `actors`。 |
 | `storageReset` | `{indexedDB[], localStorage[], sessionStorage[]}` | 登入後清掉會影響可重現性的本機狀態，例如把「上次搜尋條件」存在 IndexedDB 的專案。`indexedDB` 每筆 `{db, stores}`。 |
 | `schemaSources` | `[{kind, glob}]` | 參數唯一性的第一層（權威）證據來源，glob 相對於專案根目錄。`openapi`：讀 swagger JSON 的 `required/minLength/maxLength/enum/format`，`x-unique: true` 視為唯一。`efcore`：掃 `.cs` 找 `.IsUnique()` / `[Index(..., IsUnique = true)]` / `CreateIndex(... unique: true)`。查不到的參數靠 runtime-probe。 |
 | `dataSourceRules` | `[{pattern, verdict?, requiresAlso?, verdictIfMissing?, note?}]` | `data-source scan` 用的 regex 規則，對元件原始碼做機械判斷：`pattern` 命中且無 `requiresAlso` → `verdict`；`pattern` 命中但 `requiresAlso` 沒命中 → `verdictIfMissing`。任何一條給 `ui` 就整體判 `ui`。 |
@@ -55,6 +56,29 @@ Companion 與 extension 本身不含任何專案特定邏輯；每個專案的�
 - `append` **必須含 API 路徑前綴**（應用程式名、`/api`、`/v1`…）；只填 `/` 會得到純 origin，`init answer` 會以 warning 標出。
 - 推導失敗（檔案不存在、path 取不到字串）時 `init answer` 立即拒絕，`loadConfig` 也會報 `E_CONFIG_INVALID` 並說明原因。`init answer` / `init status` 的 `resolvedPreview` / `resolvedApiBases` 顯示目前解析結果。
 
+### 多個測試環境的帳號（`environment` + `actors.json`）
+
+同一個前端切到另一台測試站，管理員和各職務的帳號就不同。`config.environment` 指出環境名稱寫在哪，`actors.json` 依環境分組：
+
+```json
+// config.json
+"environment": { "derive": "json", "file": "package.json", "path": "devConfig.target" }
+
+// actors.json
+{
+  "actors": {},
+  "environments": {
+    "alphaDomain": { "admin": { "username": "…", "password": "…" }, "manager": { "username": "…", "password": "…" } },
+    "betaDomain":  { "admin": { "username": "…", "password": "…" } }
+  }
+}
+```
+
+- 角色名在各環境保持一致，recipe 的 `actor` 只寫角色名，就能在每個環境執行。
+- 目前環境缺少 recipe 要的角色時，`execute-start` 回 `E_NO_ACTOR` 並指名環境。**不會退回用 `actors` 或其他環境的帳號**：用錯站的帳號登入，不是失敗得很晚，就是以別人的身份成功。
+- 一趟執行從頭到尾用開始時的環境，中途切換不影響進行中的 session。
+- `doctor` 只檢查目前環境的帳號是否填好。`nav-recorder get-actor <name> --env <環境>` 可查別的環境。
+
 ## 每個欄位怎麼蒐集（onboarding 問卷）
 
 `nav-recorder init` 的問卷就是這張表；`nav-recorder init catalogue` 印出程式裡的版本（以程式為準）。
@@ -71,7 +95,8 @@ Companion 與 extension 本身不含任何專案特定邏輯；每個專案的�
 | `dataSourceRules` | 是（套件預填非空時已算回答） | `package.json` deps 預填只是起點；開一個列表頁與一個明細頁元件，寫出「掛載時抓資料」→ api 與「依賴上一頁狀態」→ ui 兩類規則 | — | 頁面掛載時怎麼抓資料？明細頁 id 從網址還是上一頁狀態來？ |
 | `navigation` | 是 | **不從程式碼推**——這是行為不是架構 | 登入後在乾淨 session 直接 `browser_navigate` 到一條非落地頁的 route，`browser_snapshot` 看主內容區有沒有渲染、側欄停在哪；答案用 `--source verified` | 直接在網址列輸入功能頁路徑會正常顯示嗎，還是一定要從選單點進去？ |
 | `launch` | 是 | 專案的腳本清單（`package.json` scripts、Makefile、docker-compose、啟動設定檔）。把所有「會起開發站」的候選**逐字比對**，重點看環境變數前綴（`cross-env` / `set` / `export` / `.env`）的差異；差異就是答案 | 照 `command` 起來、等 `readyWhen`、`nav-recorder ports` 確認有埠解析到本專案、再 `browser_navigate` 確認載得起來 | 你平常實際打哪一個指令？有沒有名字很像但不該用的？ |
-| `actors` | 是 | **不從程式碼或其他 repo 推論** | — | 需要哪些角色、各自的測試帳號？密碼由使用者填檔 |
+| `environment` | 是 | `apiBases` 主機值、dev proxy 的 target 從哪個 JSON 的哪個值讀 | `currentEnvironment` 等於開發站實際連的環境 | 會切換測試環境嗎？改哪個檔案的哪個值？各環境帳號一樣嗎？ |
+| `actors` | 是 | **不從程式碼或其他 repo 推論** | — | 需要哪些角色、各自的測試帳號（多環境時分環境列）？密碼由使用者填檔 |
 | `smoke.landingPath` | 是 | 登入後導向、預設路由、選單第一項 | 登入後 `browser_navigate` | 登入後停在哪個穩定頁面？ |
 | `smoke.verify` | 是 | 落地頁元件的標題或主表格 | `browser_snapshot` | 該頁固定會出現的文字或元素？ |
 

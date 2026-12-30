@@ -75,7 +75,7 @@ nav-recorder init status --pretty                      # complete: true 才能 f
 nav-recorder init finalize --pretty                    # 產生三個檔案 + 回寫 examples/<name>/
 ```
 
-必填欄位：`appOrigins`、`apiBases`、`auth`、`login`、`dataSourceRules`、`actors`（角色與帳號名稱）、`smoke.landingPath`（登入後停留的穩定頁面）、`smoke.verify`（該頁一定會出現的元素或文字）。其餘有預設值；`dataSourceRules` 與 `schemaSources` 會依 `package.json` 相依套件與檔案掃描機械預填（預填為空時 `dataSourceRules` 仍要回答）。每次 `answer` / `status` / `finalize` 的 `warnings` 都要處理完：apiBases 解析成純 origin、readOnlyPatterns 漏掉高頻動詞、dataSourceRules 為空，都會被標出。
+必填欄位：`appOrigins`、`apiBases`、`auth`、`login`、`dataSourceRules`、`environment`（目前連哪個測試環境寫在哪）、`actors`（角色與帳號名稱，多環境時分環境）、`smoke.landingPath`（登入後停留的穩定頁面）、`smoke.verify`（該頁一定會出現的元素或文字）。其餘有預設值；`dataSourceRules` 與 `schemaSources` 會依 `package.json` 相依套件與檔案掃描機械預填（預填為空時 `dataSourceRules` 仍要回答）。每次 `answer` / `status` / `finalize` 的 `warnings` 都要處理完：apiBases 解析成純 origin、readOnlyPatterns 漏掉高頻動詞、dataSourceRules 為空，都會被標出。
 
 finalize 後的 `<專案>/.nav-recorder/`：
 

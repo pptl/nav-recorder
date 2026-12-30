@@ -6,7 +6,15 @@
   "required": ["actors"],
   "properties": {
     "$schema": { "type": "string" },
-    "actors": {
+    "actors": { "$ref": "#/$defs/actorSet", "description": "Accounts of a project with a single environment. Not used when config.environment is derived." },
+    "environments": {
+      "type": "object",
+      "description": "Environment name (the value config.environment resolves to) → that environment's accounts. Keep role names the same across environments so recipes work on all of them.",
+      "additionalProperties": { "$ref": "#/$defs/actorSet" }
+    }
+  },
+  "$defs": {
+    "actorSet": {
       "type": "object",
       "additionalProperties": {
         "type": "object",

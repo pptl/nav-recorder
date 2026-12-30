@@ -31,6 +31,7 @@ function answerRequired(state: ReturnType<typeof startOnboarding>): void {
   setAnswer(state, "login", { kind: "ui", url: "/login", fields: { username: "#user", password: "#pass" }, submit: "button[type=submit]", successCheck: { urlNot: "/login" }, call: { method: "POST", url: "auth/login" } }, "verified", "snapshot of /login");
   setAnswer(state, "navigation", { entry: "deeplink", evidence: "navigated straight to /orders in a fresh session; the table rendered" }, "verified", "browser_snapshot");
   setAnswer(state, "launch", { command: "npm run dev", requiredEnv: { APP_MODE: "development" }, readyWhen: "ready in", avoid: [{ command: "npm run dev:plain", reason: "does not set APP_MODE, so the app comes up against the wrong backend" }], evidence: "ran it and the app answered on the port" }, "verified", "started it and checked ports");
+  setAnswer(state, "environment", { derive: "none" }, "user", "one backend");
   setAnswer(state, "actors", [{ role: "employee", username: "emp01" }, { role: "manager", username: "mgr01", note: "approver" }], "user", "asked");
   setAnswer(state, "smoke.landingPath", "/orders", "user", "asked");
   setAnswer(state, "smoke.verify", { text: "Orders" }, "verified", "snapshot");
@@ -41,7 +42,7 @@ test("startOnboarding prefills only mechanical facts and lists every required fi
   const state = startOnboarding(projectDir);
   const report = statusReport(state);
   assert.equal(report.complete, false);
-  assert.deepEqual(report.missingRequired.map((m) => m.key), ["appOrigins", "apiBases", "auth", "login", "navigation", "launch", "actors", "smoke.landingPath", "smoke.verify"]);
+  assert.deepEqual(report.missingRequired.map((m) => m.key), ["appOrigins", "apiBases", "auth", "login", "navigation", "launch", "environment", "actors", "smoke.landingPath", "smoke.verify"]);
   for (const m of report.missingRequired) { assert.ok(m.hint.length > 10, m.key); assert.ok(m.question, m.key); }
   assert.equal(state.fields.dataSourceRules.status, "inferred");
   assert.ok((state.fields.dataSourceRules.value as unknown[]).length >= 2, "query + redux presets");

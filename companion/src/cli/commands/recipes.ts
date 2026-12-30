@@ -2,10 +2,10 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import type { CommandDef } from "../run.js";
 import type { Recipe } from "../../recipe.js";
-import type { ActorsFile } from "../../types.js";
 import { CliError } from "../../errors.js";
 import { loadConfig } from "../../config.js";
-import { p, resolveDataDir } from "../../paths.js";
+import { resolveDataDir } from "../../paths.js";
+import { currentActorSet, requireActors } from "../../store/actors.js";
 import { filterRecipes, listRecipes, loadRecipe, saveRecipe } from "../../store/recipes.js";
 import { writeReadme } from "../../store/readme.js";
 import { readJson } from "../../util/fs.js";
@@ -57,15 +57,14 @@ export const saveRecipeCommand: CommandDef = {
 
 export const getActorCommand: CommandDef = {
   name: "get-actor",
-  usage: "get-actor <name>",
-  description: "Print one actor's credentials from actors.json.",
+  usage: "get-actor <name> [--env <environment>]",
+  description: "Print one actor's credentials from actors.json, for the environment the project is currently on (or --env).",
   handler: (ctx) => {
     const name = ctx.positionals[0];
     if (!name) throw new CliError("E_USAGE", "get-actor <name>");
     const dataDir = resolveDataDir(ctx.project);
-    const a = readJson<ActorsFile>(p(dataDir, "actors.json"), { actors: {} });
-    const actor = a.actors?.[name];
-    if (!actor) throw new CliError("E_NO_ACTOR", `Actor "${name}" not found. Known: ${Object.keys(a.actors ?? {}).join(", ") || "(none)"}`);
-    return { name, ...actor };
+    const set = currentActorSet(dataDir, loadConfig(dataDir), ctx.str("env"));
+    requireActors(set, [name]);
+    return { name, environment: set.environment, ...set.actors[name] };
   },
 };

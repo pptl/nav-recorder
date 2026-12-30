@@ -42,6 +42,8 @@ export interface SessionFile {
   sessionId: string;
   recipeName: string;
   recipe: Recipe;
+  /** environment the run started on; its accounts are used until the run ends */
+  environment?: string;
   mode: "normal" | "probe";
   status: "running" | "done" | "halted";
   createdAt: string;

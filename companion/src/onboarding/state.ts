@@ -1,11 +1,12 @@
 import { existsSync } from "node:fs";
 import { basename, join } from "node:path";
-import type { ActorsFile, LaunchConfig, NavConfig, NavigationConfig } from "../types.js";
+import type { Actor, ActorsFile, EnvironmentConfig, LaunchConfig, NavConfig, NavigationConfig } from "../types.js";
 import { CliError } from "../errors.js";
 import { p } from "../paths.js";
 import { resolveConfig, type RawConfig } from "../config.js";
 import { globFiles } from "../util/glob.js";
 import { readJson, writeJsonAtomic } from "../util/fs.js";
+import { currentEnvironment, PASSWORD_PLACEHOLDER } from "../store/actors.js";
 import { CATALOGUE, CATALOGUE_BY_KEY, presetDataSourceRules, validateAnswer, type ActorAnswer, type AnswerSource, type SmokeVerifyAnswer } from "./catalogue.js";
 import { isBareOrigin, resolveApiBases } from "../derive.js";
 import { uncoveredVerbs, type EndpointStats } from "./endpointStats.js";
@@ -34,8 +35,6 @@ export interface OnboardingState {
   fields: Record<string, FieldState>;
   meta?: { endpointStats?: EndpointStats };
 }
-
-export const PASSWORD_PLACEHOLDER = "CHANGE_ME";
 
 export function onboardingPath(dataDir: string): string {
   return p(dataDir, "onboarding.json");
@@ -106,6 +105,11 @@ export function setAnswer(state: OnboardingState, key: string, value: unknown, s
     fs.resolved = r.values;
     fs.traces = r.traces;
   }
+  // Same reason as apiBases: a path that finds nothing must fail here, not at the first login.
+  if (key === "environment" && source !== "template") {
+    try { currentEnvironment(value as EnvironmentConfig, state.projectDir); }
+    catch (e) { throw new CliError("E_ANSWER_INVALID", (e as Error).message); }
+  }
   if (key === "dataSourceRules" && Array.isArray(value) && value.length === 0 && !evidence) {
     throw new CliError("E_ANSWER_INVALID", "dataSourceRules is empty: say in --evidence why this project has no recognisable mount-time data-loading convention (and no state handed over from the previous page). An empty list means every screen is treated as deep-link safe.");
   }
@@ -156,7 +160,29 @@ export function computeWarnings(state: OnboardingState): string[] {
       warnings.push("launch.avoid is empty: no look-alike command is recorded as wrong. If the project has other scripts that also start a server, list each one with the reason it must not be used — that is the part that otherwise gets repeated.");
     }
   }
+  const envField = state.fields.environment;
+  if (envField && envField.status !== "missing") {
+    const accounts = actorsAnswer(state);
+    if ((envField.value as EnvironmentConfig).derive === "none") {
+      const tagged = accounts.filter((a) => a.environment).map((a) => `${a.role}@${a.environment}`);
+      if (tagged.length) warnings.push(`environment is "none" but ${tagged.join(", ")} name one: those accounts will never be used. Either answer environment, or drop it from the actors.`);
+    } else {
+      const untagged = accounts.filter((a) => !a.environment).map((a) => a.role);
+      if (untagged.length) warnings.push(`accounts differ per environment, but ${untagged.join(", ")} does not say which one it belongs to: it will never be used. Add "environment" to each actor.`);
+      let current: string | undefined;
+      try { current = answeredEnvironment(state); } catch (e) { warnings.push((e as Error).message); }
+      if (current && accounts.length && !accounts.some((a) => a.environment === current)) {
+        warnings.push(`the project is currently on "${current}" and no actor is defined for it: every recipe will stop at login until the user names that environment's accounts.`);
+      }
+    }
+  }
   return warnings;
+}
+
+/** What the environment answer resolves to right now. */
+export function answeredEnvironment(state: OnboardingState): string | undefined {
+  const f = state.fields.environment;
+  return f && f.status !== "missing" ? currentEnvironment(f.value as EnvironmentConfig, state.projectDir) : undefined;
 }
 
 export interface StatusReport {
@@ -241,9 +267,15 @@ export function actorsAnswer(state: OnboardingState): ActorAnswer[] {
 /** Merge answered actors into an existing actors.json without touching passwords already filled in. */
 export function toActors(state: OnboardingState, existing?: ActorsFile): ActorsFile {
   const out: ActorsFile = { actors: { ...(existing?.actors ?? {}) } };
+  if (existing?.environments) out.environments = Object.fromEntries(Object.entries(existing.environments).map(([env, set]) => [env, { ...set }]));
   for (const a of actorsAnswer(state)) {
-    const prev = out.actors[a.role];
-    out.actors[a.role] = {
+    let set: Record<string, Actor> = out.actors;
+    if (a.environment) {
+      out.environments ??= {};
+      set = out.environments[a.environment] ??= {};
+    }
+    const prev = set[a.role];
+    set[a.role] = {
       username: a.username,
       password: prev?.password && prev.username === a.username ? prev.password : PASSWORD_PLACEHOLDER,
       contextName: a.contextName ?? prev?.contextName ?? a.role,
@@ -279,7 +311,9 @@ export function answersFromTemplate(state: OnboardingState, templateDir: string)
   const actorsFile = join(templateDir, "actors.example.json");
   if (existsSync(actorsFile)) {
     const a = readJson<ActorsFile>(actorsFile, { actors: {} });
-    const list: ActorAnswer[] = Object.entries(a.actors ?? {}).map(([role, v]) => ({ role, username: v.username, contextName: v.contextName, note: v.note }));
+    const answersOf = (set: Record<string, Actor>, environment?: string): ActorAnswer[] =>
+      Object.entries(set).map(([role, v]) => ({ role, username: v.username, ...(environment ? { environment } : {}), contextName: v.contextName, note: v.note }));
+    const list = [...answersOf(a.actors ?? {}), ...Object.entries(a.environments ?? {}).flatMap(([env, set]) => answersOf(set, env))];
     if (list.length) setAnswer(state, "actors", list, "template", `template ${basename(templateDir)}/actors.example.json`);
   }
   const recipes = globFiles(join(templateDir, "preconditions"), "*.json");

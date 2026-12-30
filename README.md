@@ -199,7 +199,7 @@ Skill 會自動帶 Agent dev 走以下步驟；手動操作時也是同一套命
 | 知識庫 | `routes recent \| find \| list \| get \| set \| import` | route-catalogue：畫面名稱 ↔ 路徑 ↔ 選單位置 |
 | | `data-source list \| get \| set \| scan` | 每條 route 可否直接 deep link |
 | Recipe | `list [--target-url <path>] [--match <kw>]` / `get-recipe <name>` / `save-recipe <file>` | 查詢、讀取、驗證並儲存 recipe |
-| | `get-actor <name>` | 取出測試帳號 |
+| | `get-actor <name> [--env <環境>]` | 取出測試帳號（預設取目前測試環境的） |
 | 執行 | `execute-start <name> [--probe]` / `execute-next <id>` / `execute-report <id> …` / `execute-cancel <id>` | 三段式執行協定 |
 
 ## 專案內的 `.nav-recorder/` 知識庫
@@ -210,7 +210,7 @@ Skill 會自動帶 Agent dev 走以下步驟；手動操作時也是同一套命
 .nav-recorder/
   config.json              專案設定（見 docs/CONFIG.md）
   onboarding.json          每個設定值的出處（source / evidence）
-  actors.json              測試帳號（密碼明文，自行填入）
+  actors.json              測試帳號，可依測試環境分組（密碼明文，自行填入）
   README.md                給 Agent dev 的本機入口：有哪些 recipe、各是什麼 shape
   route-catalogue.json/.md 畫面名稱 ↔ 路徑 ↔ 選單位置
   data-source-map.json/.md 每條 route 的進入方式（deeplink 捷徑 / 必須走選單）

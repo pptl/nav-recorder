@@ -58,7 +58,7 @@ Query with \`nav-recorder list\` / \`nav-recorder get-recipe <name>\`; run with 
 
 - \`config.json\` — project config (origins, API bases, read-only patterns, auth, login, storage reset, schema sources, data-source rules).
 - \`onboarding.json\` — where every config value came from (source: code / user / verified / default / template, with evidence). Re-run \`nav-recorder init status\` to see it.
-- \`actors.json\` — test-account credentials per actor. Real credentials: keep OS file permissions tight.
+- \`actors.json\` — test-account credentials per actor${cfg.environment?.derive === "json" ? `, one set per environment (\`environments.<name>\`). The current environment is \`${cfg.environment.path}\` in \`${cfg.environment.file}\`, read on every run; accounts of another environment are never used as a substitute` : ""}. Real credentials: keep OS file permissions tight.
 - \`sessions/\` — transient state for \`execute-*\` coordination; safe to delete when no execution is in flight.
 
 App origins (onboarding defaults — the dev server may use any free port; \`nav-recorder ports\` shows the live one): ${cfg.appOrigins.map((o) => `\`${o}\``).join(", ")}
